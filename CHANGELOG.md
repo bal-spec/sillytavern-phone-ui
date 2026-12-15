@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.1
+- **A photo stays with the reply it was taken in.** Photos are kept on the message, and SillyTavern starts a new swipe with what the previous one had, so a photo came back on every later swipe, even a reply with no phone in it. There it had no place, and it was added after the message. A new swipe now starts with no photos; the earlier swipe keeps its own.
+- **Editing a message no longer makes its photo disappear.** An edit redraws the message from its text, which removed the photo and voice-note players until the chat was reloaded. They are put back after the edit, and after swiping back to an earlier reply.
+
 ## 1.8.0
 - **A photo that names no one looks like whoever sent it.** The look from Image Generation's character prompts was added only for the people a photo's prompt names. Some models write "a woman with long dark hair" and no name, so nothing was added and the generator drew a stranger. When the prompt names no one in the chat, the sender's look is added.
 - **A photo can be deleted.** 🗑 in the photo's caption bar deletes the whole photo, or, when it has several versions, just the one on screen. A deleted photo is not generated again on reload. The image files stay in `user/images`.

@@ -7,7 +7,7 @@ import { SlashCommandArgument, ARGUMENT_TYPE } from '../../../slash-commands/Sla
 import { callGenericPopup, POPUP_TYPE } from '../../../popup.js';
 
 const MODULE_NAME = 'phone-ui';
-const PHONE_UI_VERSION = '1.8.0';   // keep in step with manifest.json
+const PHONE_UI_VERSION = '1.8.1';   // keep in step with manifest.json
 
 /** SillyTavern applies a character's image-prompt prefix only in a 1:1 chat — its
  *  getCharacterPrefix() returns '' the moment a group is selected. So in any group chat a
@@ -1342,9 +1342,25 @@ eventSource.on(event_types.CHAT_CHANGED, () => {
     requestAnimationFrame(() => reprocessAllMessages());
 });
 
-// Clear tracking for swiped messages
+// A swipe. Photos are kept in message.extra, and SillyTavern starts a NEW swipe with the extra of the one it
+// replaces — so a photo from one reply came back on every later swipe, even a reply with no phone in it, where it
+// had nowhere to go and was tacked on after the message. A new swipe (the slot past the last) starts with no photos;
+// the old swipe keeps its own (SillyTavern saved a copy of its extra). Swiping back to an existing reply redraws
+// that reply without a "rendered" event, so its photos are put back here.
 eventSource.on(event_types.MESSAGE_SWIPED, (messageId) => {
     processedMessages.delete(messageId);
+    const message = chat[messageId];
+    if (!message) return;
+    const fresh = Array.isArray(message.swipes) && message.swipe_id >= message.swipes.length;
+    if (fresh) { if (message.extra?.phoneMedia) delete message.extra.phoneMedia; return; }
+    setTimeout(() => onCharacterMessageRendered(messageId), 50);
+});
+
+// An edit redraws the message from its text, which wiped the photo and voice-note players off the page until the
+// chat was reloaded. Put them back from what the message keeps.
+eventSource.on(event_types.MESSAGE_UPDATED, (messageId) => {
+    processedMessages.delete(Number(messageId));
+    setTimeout(() => onCharacterMessageRendered(Number(messageId)), 50);
 });
 
 // Swipe- and script-produced generations don't reliably fire
