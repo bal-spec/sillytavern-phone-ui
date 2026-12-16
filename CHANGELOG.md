@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.9.0
+- **An earlier photo can be sent again.** A photo's prompt leaves the message once it is made, so later replies never knew which photos existed, and "she sends him the earlier picture" generated a new photo that rarely matched. Before each reply the model is now shown the chat's latest photos, numbered, with who sent each and what it shows, and `[IMG]#3[/IMG]` shows photo 3 again with nothing generated. A number with no photo behind it gives a warning instead of a picture. Numbers follow the order of photos in the chat; deleted photos keep theirs.
+
 ## 1.8.1
 - **A photo stays with the reply it was taken in.** Photos are kept on the message, and SillyTavern starts a new swipe with what the previous one had, so a photo came back on every later swipe, even a reply with no phone in it. There it had no place, and it was added after the message. A new swipe now starts with no photos; the earlier swipe keeps its own.
 - **Editing a message no longer makes its photo disappear.** An edit redraws the message from its text, which removed the photo and voice-note players until the chat was reloaded. They are put back after the edit, and after swiping back to an earlier reply.

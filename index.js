@@ -7,7 +7,7 @@ import { SlashCommandArgument, ARGUMENT_TYPE } from '../../../slash-commands/Sla
 import { callGenericPopup, POPUP_TYPE } from '../../../popup.js';
 
 const MODULE_NAME = 'phone-ui';
-const PHONE_UI_VERSION = '1.8.1';   // keep in step with manifest.json
+const PHONE_UI_VERSION = '1.9.0';   // keep in step with manifest.json
 
 /** SillyTavern applies a character's image-prompt prefix only in a 1:1 chat — its
  *  getCharacterPrefix() returns '' the moment a group is selected. So in any group chat a
@@ -354,6 +354,44 @@ function restoreImage(mesText, media, index) {
     const fallback = home.length ? home : lastPhoneBlock(mesText);
     (fallback.length ? fallback : mesText).append(container);
     return fallback.length ? true : false;
+}
+
+
+// ---------- earlier photos: numbered for the model, and sent again by number ----------
+// A photo's prompt leaves the message once it is made, so later turns never knew which photos existed: a cue like
+// "she sends him the earlier picture" made a NEW photo, which rarely matched. Every photo in the chat now has a
+// number (its order in the chat, deleted ones still counted so the numbers stay put), the model is shown the latest
+// few before each reply, and [IMG]#3[/IMG] shows photo 3 again instead of generating one.
+const RESEND_RE = /^\s*(?:resend|re-send|send again|again|same(?:\s+as)?)?\s*(?:photo|picture|pic)?\s*#\s*(\d+)\b/i;   // a note after the number is fine
+function chatPhotos(upTo = chat.length) {
+    const out = [];
+    for (let m = 0; m < Math.min(upTo, chat.length); m++) {
+        const media = chat[m]?.extra?.phoneMedia;
+        if (!media || chat[m].is_system) continue;
+        const keys = Object.keys(media).filter(k => !k.startsWith('vn')).sort((a, b) => Number(a) - Number(b));
+        for (const k of keys) {
+            const x = media[k];
+            if (!x || x.type !== 'image') continue;
+            const urls = x.urls || (x.url ? [x.url] : []);
+            out.push({ no: out.length + 1, mesId: m, sender: chat[m].name || '', url: urls[x.activeIndex || 0] || urls[0] || '',
+                prompt: String(x.prompt || ''), gone: !!x.deleted || !urls.length, resent: x.resentFrom !== undefined });
+        }
+    }
+    return out;
+}
+const PHOTO_LIST_KEY = 'phone_ui_earlier_photos';
+function updatePhotoList() {
+    try {
+        const ctx = getContext();
+        const shown = chatPhotos().filter(p => !p.gone && !p.resent).slice(-8);
+        const text = !shown.length ? '' :
+            'PHOTOS ALREADY SENT IN THIS CHAT (newest last):\n' +
+            shown.map(p => `#${p.no} — from ${p.sender || 'someone'}: ${p.prompt.replace(/\s+/g, ' ').trim().slice(0, 160)}`).join('\n') +
+            '\nTo send one of these again — "the earlier picture", "that photo", forwarding it to someone else — write ' +
+            '[IMG]#<number>[/IMG] (for example [IMG]#' + shown[shown.length - 1].no + '[/IMG]) with its placeholder as usual. ' +
+            'That shows the same photo; no new one is made. Write a full prompt only for a photo that has not been taken yet.';
+        ctx.setExtensionPrompt(PHOTO_LIST_KEY, text, 1, 2, false, 0);   // in chat, 2 deep, as system
+    } catch (err) { console.warn(`[${MODULE_NAME}] could not list earlier photos`, err); }
 }
 
 const DELETED_SLOT = '<div class="phone-img-wrapper phone-img-deleted" style="display:none"></div>';
@@ -734,6 +772,26 @@ async function onCharacterMessageRendered(messageId) {
     for (let i = 0; i < imgMatches.length; i++) {
         const prompt = imgMatches[i][1].trim();
         if (!prompt) continue;
+
+        // [IMG]#3[/IMG]: photo 3 sent again — the same picture, nothing generated.
+        const ref = prompt.match(RESEND_RE);
+        const earlier = ref ? chatPhotos(messageId).find(p => p.no === Number(ref[1]) && !p.gone) : null;
+        if (ref) {
+            const ph = findPlaceholder(mesText, 'data-phone-img', i, '\uD83D\uDCF8');
+            if (earlier) {
+                const fold = settings().photosCollapsed;
+                const html = buildImageContainer(earlier.url, earlier.prompt, 1, 0, [], fold);
+                if (ph) ph.replaceWith(html); else if (imgMarkers[i]?.isConnected) $(imgMarkers[i]).replaceWith(html); else mesText.append(html);
+                message.extra.phoneMedia[i] = { urls: [earlier.url], type: 'image', prompt: earlier.prompt, activeIndex: 0, collapsed: fold, resentFrom: earlier.no };
+                console.log(`[${MODULE_NAME}] [IMG] tag #${i} in message ${messageId} sends photo #${earlier.no} again`);
+            } else {
+                // A number with no photo behind it: say so rather than invent a picture of nothing.
+                message.extra.phoneMedia[i] = { type: 'image', prompt, urls: [], deleted: true };
+                if (ph) ph.replaceWith(DELETED_SLOT);
+                try { toastr.warning(`The reply sent photo ${prompt.trim()} again, but this chat has no such photo.`, 'Phone UI', { timeOut: 8000 }); } catch { /* no toastr */ }
+            }
+            continue;
+        }
 
         console.log(`[${MODULE_NAME}] Found [IMG] tag #${i} in message ${messageId}: ${prompt.substring(0, 80)}...`);
 
@@ -1381,6 +1439,10 @@ eventSource.on(event_types.GENERATION_ENDED, () => {
 
 // Main listener
 eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED, onCharacterMessageRendered);
+
+// The list of earlier photos is refreshed before every reply and when a chat opens.
+eventSource.on(event_types.GENERATION_STARTED, () => updatePhotoList());
+eventSource.on(event_types.CHAT_CHANGED, () => updatePhotoList());
 
 // Slash command to manually re-process messages
 SlashCommandParser.addCommandObject(SlashCommand.fromProps({
